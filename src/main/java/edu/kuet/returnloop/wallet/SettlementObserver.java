@@ -11,6 +11,6 @@ class SettlementObserver {
 
     @TransactionalEventListener
     public void settled(Ports.Settled event) {
-        LOG.infos("Deposit settled for borrow {}: simulated refund {}", event.borrowId(), event.refund());
+        LOG.info("Deposit settled for borrow {}: simulated refund {}", event.borrowId(), event.refund());
     }
 }
