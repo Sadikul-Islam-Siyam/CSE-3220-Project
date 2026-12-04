@@ -20,7 +20,7 @@ class WalletController {
 
     @GetMapping("/balance") @PreAuthorize("hasRole('BUYER')")
     Map<String,BigDecimal> balance(@AuthenticationPrincipal Account account) {
-        return Map.of("balance", wallet.balances(account.id()));
+        return Map.of("balance", wallet.balance(account.id()));
     }
 
     @PostMapping("/top-up") @PreAuthorize("hasRole('BUYER')") @ResponseStatus(HttpStatus.CREATED)
