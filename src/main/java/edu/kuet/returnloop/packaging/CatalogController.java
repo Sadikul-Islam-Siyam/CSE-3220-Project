@@ -1,14 +1,18 @@
 package edu.kuet.returnloop.packaging;
 
+import edu.kuet.returnloop.shared.Ports.Directory;
 import edu.kuet.returnloop.shared.WebErrors;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.util.*;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -17,10 +21,14 @@ class CatalogController {
             @NotNull @DecimalMin("0.01") @Digits(integer=10,fraction=2) BigDecimal deposit,
             @NotNull @PositiveOrZero @Digits(integer=10,fraction=2) BigDecimal dailyFee,
             @Min(1) @Max(365) int maxDays) {}
-    private final JdbcClient db;
+    record CatalogLocation(@Positive long typeId, @Positive long partnerId) {}
 
-    CatalogController(JdbcClient db) {
+    private final JdbcClient db;
+    private final ObjectProvider<Directory> directories;
+
+    CatalogController(JdbcClient db, ObjectProvider<Directory> directories) {
         this.db = db;
+        this.directories = directories;
     }
 
     @GetMapping("/container-types") List<Map<String,Object>> types() {
@@ -53,9 +61,61 @@ class CatalogController {
             throw WebErrors.missing("Container type not found");
     }
 
+    @GetMapping("/containers") List<Map<String,Object>> containers() {
+        return db.sql("SELECT * FROM containers ORDER BY id").query().listOfRows();
+    }
+
+    @GetMapping("/containers/{id}") Map<String,Object> container(@PathVariable long id) {
+        return db.sql("SELECT * FROM containers WHERE id=:id").param("id", id)
+                .query(new org.springframework.jdbc.core.ColumnMapRowMapper()).optional().orElseThrow(() -> WebErrors.missing("Container not found"));
+    }
+
+    @PostMapping("/containers") @PreAuthorize("hasRole('ADMIN')") @ResponseStatus(HttpStatus.CREATED)
+    Map<String,Object> addContainer(@Valid @RequestBody CatalogLocation input) {
+        directory().requirePartner(input.partnerId());
+        type(input.typeId());
+        long id = db.sql("""
+                INSERT INTO containers(qr,type_id,partner_id,status)
+                VALUES (:qr,:type,:partner,'AVAILABLE') RETURNING id
+                """).param("qr", UUID.randomUUID()).param("type", input.typeId())
+                .param("partner", input.partnerId()).query(Long.class).single();
+        return container(id);
+    }
+
+    @PutMapping("/containers/{id}") @PreAuthorize("hasRole('ADMIN')")
+    Map<String,Object> move(@PathVariable long id, @Valid @RequestBody CatalogLocation input) {
+        directory().requirePartner(input.partnerId());
+        type(input.typeId());
+        int count = db.sql("""
+                UPDATE containers SET type_id=:type,partner_id=:partner WHERE id=:id AND status='AVAILABLE'
+                """).param("type", input.typeId()).param("partner", input.partnerId()).param("id", id).update();
+        if (count == 0) {
+            container(id);
+            throw WebErrors.conflict("Only available containers can be moved or reclassified");
+        }
+        return container(id);
+    }
+
+    @DeleteMapping("/containers/{id}") @PreAuthorize("hasRole('ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT) @Transactional
+    void retire(@PathVariable long id) {
+        int count = db.sql("""
+                UPDATE containers SET status='RETIRED'
+                WHERE id=:id AND status IN ('AVAILABLE','CLEANING','DAMAGED','RETIRED')
+                """).param("id", id).update();
+        if (count == 0) {
+            container(id);
+            throw WebErrors.conflict("Settle the open borrow before retiring the container");
+        }
+    }
+
     private JdbcClient.StatementSpec typeParams(String sql, TypeInput input) {
         return db.sql(sql).param("name", input.name()).param("deposit", input.deposit())
                 .param("fee", input.dailyFee()).param("days", input.maxDays());
     }
 
+    private Directory directory() {
+        return Optional.ofNullable(directories.getIfAvailable()).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Identity module is required"));
+    }
 }
