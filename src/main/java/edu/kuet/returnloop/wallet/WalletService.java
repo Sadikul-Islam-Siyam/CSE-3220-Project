@@ -33,7 +33,7 @@ class WalletService implements Ports.Escrow {
 
     @Transactional
     public BigDecimal topUp(long buyer, BigDecimal requested) {
-        BigDecimal amount = LedgerRules.positives(requested);
+        BigDecimal amount = LedgerRules.positive(requested);
         BigDecimal next = lock(buyer).add(amount);
         record(buyer, null, "TOPUP", amount, next, Map.of("EXTERNAL", amount.negate(), "BUYER", amount));
         return next;
@@ -41,7 +41,7 @@ class WalletService implements Ports.Escrow {
 
     @Override @Transactional(propagation=Propagation.MANDATORY)
     public void hold(long buyer, long borrow, BigDecimal requested) {
-        BigDecimal deposit = LedgerRules.positives(requested);
+        BigDecimal deposit = LedgerRules.positive(requested);
         BigDecimal next = lock(buyer).subtract(deposit);
         if (next.signum() < 0)
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Insufficient wallet balance for the deposit");
