@@ -1,9 +1,13 @@
 package edu.kuet.returnloop.packaging;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.client.j2se.MatrixToImageWriter;
+import com.google.zxing.qrcode.QRCodeWriter;
 import edu.kuet.returnloop.shared.Ports.Directory;
 import edu.kuet.returnloop.shared.WebErrors;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
@@ -68,6 +72,19 @@ class CatalogController {
     @GetMapping("/containers/{id}") Map<String,Object> container(@PathVariable long id) {
         return db.sql("SELECT * FROM containers WHERE id=:id").param("id", id)
                 .query(new org.springframework.jdbc.core.ColumnMapRowMapper()).optional().orElseThrow(() -> WebErrors.missing("Container not found"));
+    }
+
+    @GetMapping("/containers/qr/{qr}") Map<String,Object> byQr(@PathVariable UUID qr) {
+        return db.sql("SELECT * FROM containers WHERE qr=:qr").param("qr", qr)
+                .query(new org.springframework.jdbc.core.ColumnMapRowMapper()).optional().orElseThrow(() -> WebErrors.missing("Container not found"));
+    }
+
+    @GetMapping(value="/containers/{id}/qr.png", produces=MediaType.IMAGE_PNG_VALUE)
+    byte[] qr(@PathVariable long id) throws Exception {
+        var matrix = new QRCodeWriter().encode(container(id).get("qr").toString(), BarcodeFormat.QR_CODE, 220, 220);
+        var image = new ByteArrayOutputStream();
+        MatrixToImageWriter.writeToStream(matrix, "PNG", image);
+        return image.toByteArray();
     }
 
     @PostMapping("/containers") @PreAuthorize("hasRole('ADMIN')") @ResponseStatus(HttpStatus.CREATED)
