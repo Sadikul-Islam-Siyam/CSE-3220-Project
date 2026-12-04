@@ -9,7 +9,7 @@ final class LedgerRules {
     private LedgerRules() {}
 
     static BigDecimal positive(BigDecimal amount) {
-        if (amount == null || amount.signum() < 0 || amount.scale() > 2 || amount.precision() - amount.scale() > 10)
+        if (amount == null || amount.signum() <= 0 || amount.scale() > 2 || amount.precision() - amount.scale() > 10)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a positive amount with up to two decimals");
         return amount.setScale(2);
     }
